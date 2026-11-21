@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Last.fm Artwork Upload Helper
 // @namespace    https://github.com/chr1sx/Last.fm-Artwork-Upload-Helper
-// @version      2.0.2
+// @version      2.0.3
 // @description  A userscript that streamlines the process of uploading album artwork to Last.fm with visual missing artwork detection and batch mode support
 // @author       chr1sx
 // @match        https://www.last.fm/*
@@ -27,7 +27,7 @@
         console.warn('[MH] Another copy of Last.fm Artwork Upload Helper is already running on this page (userscript and extension both enabled?). Disable one of them.');
         return;
     }
-    document.documentElement.setAttribute('data-mh-helper-loaded', '2.0.2');
+    document.documentElement.setAttribute('data-mh-helper-loaded', '2.0.3');
 
     const DEFAULT_CONFIG = {
         theme: 'auto',
@@ -1783,6 +1783,8 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
             ${buildSettingsPanelHtml()}
             </div>
         `;
+        const collapseForArtistUpload = isArtistUploadPath() && UI.collapsed !== false;
+        if (collapseForArtistUpload) panel.classList.add('is-collapsed');
         document.body.appendChild(panel);
 
         $mh('#mh-load-images').addEventListener('click', loadCoverImages);
@@ -1791,6 +1793,7 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
 
         ensureFab();
         panel.classList.toggle('mh-no-anim', MH_CONFIG.animate === false);
+        if (collapseForArtistUpload) setPanelCollapsed(true);
         return panel;
     }
 
