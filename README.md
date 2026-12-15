@@ -19,7 +19,7 @@
 
 - **Missing Artwork Indicators** - Highlights missing artwork on the page you're on
 - **Seamless Integration** - Detects Last.fm upload pages and injects a helper panel
-- **Multi-Source Search** - Search across 20+ platforms via [COV - Cover Search Engine](https://covers.musichoarders.xyz/)
+- **Multi-Source Search** - Search across 20+ platforms with built-in search or via [COV - Cover Search Engine](https://covers.musichoarders.xyz/)
 - **Direct Upload** - Uploads artwork directly from search results without manual downloads
 - **Image Compression** - Automatically compresses images larger than 5 MB
 - **Themes** - Choose between light and dark mode
@@ -55,48 +55,6 @@
    - It’s automatically set in the Last.fm upload field.  
    - The search window closes automatically.  
 5. Complete the upload as usual.
-
----
-
-## Settings Configuration
-
-<img src="https://github.com/chr1sx/Last.fm-Artwork-Upload-Helper/blob/main/Images/screenshot2.png?raw=true" width="240" align="right" alt="Settings panel">
-
-### Sources
-Select up to nine platforms to search:
-- **Streaming**: Amazon Music, Apple Music, Deezer, Spotify, TIDAL  
-- **Stores**: Bandcamp, Beatport, BOOTH, iTunes, OTOTOY, Qobuz  
-- **Databases**: Discogs, MusicBrainz, VGMdb, THWiki  
-- **Regional**: Bugs (KR), FLO (KR), Gaana (IN), KKBOX (TW), KuGou (CN), LINE MUSIC (JP), Melon (KR)  
-- **Other**: Fanart.tv, Soulseek, SoundCloud  
-
-_Default: Bandcamp, Deezer, Discogs, iTunes, KuGou, Qobuz, Spotify_
-
-### Show Missing Artwork Indicators
-Toggle indicators on the page you're on.  
-_Default: Enabled_
-
-### Open Upload Page In New Tab
-Toggle opening upload page in new tab via indicator.  
-_Default: Enabled_
-
-### Compress Large Images
-Toggle automatic compression for images that exceed the 5 MB limit.  
-_Default: Enabled_
-
-### Minimal Resolution
-Set the minimum image resolution (e.g. 600 for 600×600px or higher).  
-Images below the requirement appear blurred in search results.  
-_Default: 0_
-
-### Country
-Select your preferred country for localized results:  
-Australia, Brazil, Canada, China, France, Germany, India, Italy, Japan, Korea, Spain, Taiwan, UK, US  
-_Default: United States_
-
-### Theme
-Choose between Dark Mode and Light Mode.  
-_Default: Light Mode_
 
 ---
 
