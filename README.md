@@ -49,7 +49,7 @@
 1. Navigate to an upload page on Last.fm ([Example page](https://www.last.fm/music/Front+Line+Assembly/Civilization/+images/upload)).  
 2. The helper panel appears automatically on the right side of the page.  
 3. Click **Open Artwork Search**.  
-   - A new window opens with **COV - Cover Search Engine**.  
+   - A search window opens.  
    - Results are pre-filtered based on your settings.  
 4. Click one of the artwork results.  
    - It’s automatically set in the Last.fm upload field.  
