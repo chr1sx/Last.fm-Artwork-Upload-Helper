@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Last.fm Artwork Upload Helper
 // @namespace    https://github.com/chr1sx/Last.fm-Artwork-Upload-Helper
-// @version      2.1
+// @version      2.1.1
 // @description  A userscript that streamlines the process of uploading album artwork to Last.fm with visual missing artwork detection and batch mode support
 // @author       chr1sx
 // @match        https://www.last.fm/*
@@ -16,6 +16,8 @@
 // @inject-into  content
 // @license      MIT
 // @icon         https://raw.githubusercontent.com/chr1sx/Last.fm-Artwork-Upload-Helper/refs/heads/main/Images/logo-128.png
+// @downloadURL https://update.greasyfork.org/scripts/554242/Lastfm%20Artwork%20Upload%20Helper.user.js
+// @updateURL https://update.greasyfork.org/scripts/554242/Lastfm%20Artwork%20Upload%20Helper.meta.js
 // ==/UserScript==
 
 (function () {
@@ -25,7 +27,7 @@
         console.warn('[MH] Another copy of Last.fm Artwork Upload Helper is already running on this page (userscript and extension both enabled?). Disable one of them.');
         return;
     }
-    document.documentElement.setAttribute('data-mh-helper-loaded', '2.1');
+    document.documentElement.setAttribute('data-mh-helper-loaded', '2.1.1');
     const mhDebug = (e) => console.debug('[MH]', e);
 
     const BUILTIN_SOURCES = [
@@ -201,6 +203,7 @@
         runPicks: 0,
         finishPending: false,
         openBlocked: false,
+        resumeRun: false,
         single: false,
         stats: { uploaded: 0, failed: 0 }
     };
@@ -1719,6 +1722,7 @@ function addMissingArtworkIndicator(element, uploadUrl) {
 #mh-cover-panel .mh-btn svg{display: block !important;width: 16px !important;height: 16px !important;pointer-events: none !important}
 #mh-cover-panel .mh-split-menu{position: absolute !important;top: calc(100% + 4px) !important;left: 0 !important;right: 0 !important;z-index: 5 !important;padding: 0 !important;border: 0 !important;border-radius: 5px !important;overflow: hidden !important;background: var(--mh-bg) !important;box-shadow: 0 6px 20px rgba(0,0,0,.22) !important}
 #mh-cover-panel .mh-split-menu[hidden]{display: none !important}
+#mh-cover-panel .mh-menu-item[hidden]{display: none !important}
 #mh-cover-panel .mh-menu-item{display: block !important;width: 100% !important;margin: 0 !important;border-radius: 0 !important;white-space: nowrap !important;overflow: hidden !important;text-overflow: ellipsis !important;font-size: 11px !important}
 #mh-cover-panel .mh-icon-action{flex: 0 0 32px !important;width: 32px !important;padding: 0 !important;display: flex !important;align-items: center !important;justify-content: center !important}
 #mh-cover-panel #mh-batch-reset svg{width: 22px !important;height: 22px !important}
@@ -2686,6 +2690,12 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
         if (splitEl) splitEl.classList.toggle('is-red', running && !waiting);
         const arrow = $mh('#mh-batch-menu-btn');
         const scanItem = $mh('#mh-batch-scan');
+        const batchRunning = BATCH.active || BATCH.starting;
+        if (scanItem) scanItem.hidden = batchRunning;
+        if (arrow) {
+            arrow.disabled = batchRunning && !$mh('#mh-batch-menu .mh-preset-item');
+            if (arrow.disabled) closeBatchMenu();
+        }
         [btn, arrow, scanItem].forEach(el => {
             if (!el) return;
             el.classList.toggle('mh-btn-red', running && !waiting);
@@ -2960,6 +2970,7 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
         BATCH.finishPending = false;
         BATCH.openBlocked = false;
         BATCH.single = false;
+        BATCH.resumeRun = false;
         if (BATCH.pending && BATCH.pending.status === 'searching') BATCH.pending.status = restingStatus(BATCH.pending);
         BATCH.pending = null;
         closeSearchWindow();
@@ -3155,13 +3166,20 @@ html[data-mh-layout="side"] #mh-builtin-search-iframe{width: min(960px, calc(100
             const interrupted = BATCH.auto || (!!pending && pending.status === 'searching');
             BATCH.auto = false;
 
+            let closedWhileSearching = false;
             if (pending && pending.status === 'searching') {
                 pending.status = restingStatus(pending);
                 BATCH.pending = null;
+                closedWhileSearching = true;
             }
 
             if (interrupted && BATCH.active) {
+                BATCH.resumeRun = true;
                 stopBatchRun('Search was closed, press Start to continue');
+            } else if (closedWhileSearching) {
+                BATCH.single = false;
+                renderBatchQueue();
+                setBatchStatus('Search was closed, click an album to pick artwork');
             }
         }, 1000);
     }
@@ -3267,14 +3285,18 @@ html[data-mh-layout="side"] #mh-builtin-search-iframe{width: min(960px, calc(100
 
         const needsScan = BATCH.scanning || BATCH.scanNext <= clampBatchPages(MH_CONFIG.batchPages || 6);
 
+        const resuming = BATCH.resumeRun;
+        BATCH.resumeRun = false;
         const runId = ++BATCH.runId;
         BATCH.starting = true;
-        BATCH.runPicks = 0;
-        BATCH.runDone.clear();
-        BATCH.skipped.clear();
-        BATCH.queue.forEach(item => {
-            if (item.status === 'skipped') item.status = 'idle';
-        });
+        if (!resuming) {
+            BATCH.runPicks = 0;
+            BATCH.runDone.clear();
+            BATCH.skipped.clear();
+            BATCH.queue.forEach(item => {
+                if (item.status === 'skipped') item.status = 'idle';
+            });
+        }
         BATCH.finishPending = false;
         BATCH.openBlocked = false;
         BATCH.active = true;
@@ -3545,10 +3567,34 @@ html[data-mh-layout="side"] #mh-builtin-search-iframe{width: min(960px, calc(100
         if (!item) return;
         if (item.status === 'uploading') return;
 
-        if (!opts.auto) BATCH.auto = false;
+        const keepAuto = !opts.auto && !opts.single && BATCH.active && BATCH.auto;
+        if (!opts.auto && !keepAuto) BATCH.auto = false;
 
         const previous = BATCH.pending;
-        if (previous && previous !== item && previous.status === 'searching') {
+        if (keepAuto) {
+            const skipItem = (target) => {
+                target.status = 'skipped';
+                target.error = null;
+                BATCH.skipped.add(target.albumUrl);
+            };
+            let changed = false;
+            if (previous && previous !== item && previous.status === 'searching') {
+                skipItem(previous);
+                BATCH.runPicks++;
+                changed = true;
+            }
+            const ordered = visibleQueue();
+            const targetIndex = ordered.indexOf(item);
+            if (targetIndex > 0) {
+                ordered.slice(0, targetIndex).forEach(entry => {
+                    if (entry !== previous && !entry.done && entry.status === 'idle' && entry.missing !== false) {
+                        skipItem(entry);
+                        changed = true;
+                    }
+                });
+            }
+            if (changed) saveBatchState();
+        } else if (previous && previous !== item && previous.status === 'searching') {
             previous.status = restingStatus(previous);
         }
 
