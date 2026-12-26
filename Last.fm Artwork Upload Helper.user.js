@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Last.fm Artwork Upload Helper
 // @namespace    https://github.com/chr1sx/Last.fm-Artwork-Upload-Helper
-// @version      2.1.1
+// @version      2.1.2
 // @description  A userscript that streamlines the process of uploading album artwork to Last.fm with visual missing artwork detection and batch mode support
 // @author       chr1sx
 // @match        https://www.last.fm/*
@@ -27,7 +27,7 @@
         console.warn('[MH] Another copy of Last.fm Artwork Upload Helper is already running on this page (userscript and extension both enabled?). Disable one of them.');
         return;
     }
-    document.documentElement.setAttribute('data-mh-helper-loaded', '2.1.1');
+    document.documentElement.setAttribute('data-mh-helper-loaded', '2.1.2');
     const mhDebug = (e) => console.debug('[MH]', e);
 
     const BUILTIN_SOURCES = [
@@ -210,6 +210,7 @@
 
     const BATCH_ALIVE_MS = 8000;
     const BATCH_MAX_PARALLEL_UPLOADS = 6;
+    const BATCH_RETRY_DELAYS_MS = [30000, 60000, 120000];
     const UPLOAD_STAGGER_MS = 800;
 
     const UI = { collapsed: null };
@@ -1757,6 +1758,9 @@ function addMissingArtworkIndicator(element, uploadUrl) {
 #mh-cover-panel .mh-thumb:hover,#mh-cover-panel .mh-thumb:focus-visible{transform: none !important}
 }
 #mh-cover-panel .mh-state-error{background: #d32f2f !important;animation: mh-shake .45s ease-in-out both !important}
+#mh-cover-panel .mh-state-retry{flex: 0 0 16px !important;width: 16px !important;height: 16px !important;background: #d32f2f !important;cursor: pointer !important;animation: mh-shake .45s ease-in-out both !important}
+#mh-cover-panel .mh-state-retry:hover,#mh-cover-panel .mh-state-retry:focus-visible{background: #b71c1c !important;outline: none !important}
+#mh-cover-panel .mh-state-retry::after{content: "\\21BB" !important;position: absolute !important;inset: 0 !important;font: 700 12px/16px Arial,sans-serif !important;text-align: center !important;color: #fff !important}
 #mh-cover-panel .mh-state-error::after{content: "!" !important;position: absolute !important;inset: 0 !important;font: 700 10px/14px Arial,sans-serif !important;text-align: center !important;color: #fff !important}
 
 
@@ -2620,6 +2624,7 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
     function batchStateInfo(item) {
         if (item.status === 'uploading') return { cls: 'uploading', text: 'Uploading…' };
         if (item.status === 'searching') return { cls: 'searching', text: 'Pick artwork…' };
+        if (item.status === 'error' && item.retry) return { cls: 'retry', text: `${trimStatus(item.error || 'Failed')} · click to retry upload` };
         if (item.status === 'error') return { cls: 'error', text: trimStatus(item.error || 'Failed') };
         if (item.status === 'skipped') return { cls: 'skipped', text: 'Skipped · click to pick artwork' };
         if (item.done || item.status === 'done') return { cls: 'done', text: 'Uploaded · click to view on Last.fm' };
@@ -2647,7 +2652,7 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
             const index = BATCH.queue.indexOf(item);
             const state = batchStateInfo(item);
             const stateKey = `${item.albumUrl}|${state.cls}`;
-            const settled = (state.cls === 'done' || state.cls === 'error') && seenStates.has(stateKey);
+            const settled = (state.cls === 'done' || state.cls === 'error' || state.cls === 'retry') && seenStates.has(stateKey);
             seenStates.add(stateKey);
             const isDone = item.done || item.status === 'done';
             return `
@@ -2657,7 +2662,7 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
                         <div class="mh-batch-album">${esc(item.album)}</div>
                         <div class="mh-batch-artist">${esc(item.artist)}</div>
                     </div>
-                    <span class="mh-state mh-state-${state.cls}${settled ? ' mh-settled' : ''}" title="${esc(state.cls === 'done' ? 'Uploaded' : state.text)}"></span>
+                    <span class="mh-state mh-state-${state.cls}${settled ? ' mh-settled' : ''}" title="${esc(state.cls === 'done' ? 'Uploaded' : state.text)}"${state.cls === 'retry' ? ` data-mh-retry-idx="${index}" role="button" tabindex="0"` : ''}></span>
                 </div>
             `;
         }).join('');
@@ -2874,6 +2879,13 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
 
         const batchList = $mh('#mh-batch-list');
         batchList.addEventListener('click', (e) => {
+            const retryEl = e.target.closest('[data-mh-retry-idx]');
+            if (retryEl) {
+                e.preventDefault();
+                e.stopPropagation();
+                retryBatchUpload(BATCH.queue[parseInt(retryEl.dataset.mhRetryIdx, 10)], true);
+                return;
+            }
             const open = e.target.closest('[data-mh-open-idx]');
             if (open) {
                 e.preventDefault();
@@ -2889,6 +2901,12 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
         });
         batchList.addEventListener('keydown', (e) => {
             if (e.key !== 'Enter' && e.key !== ' ') return;
+            const retryEl = e.target.closest('[data-mh-retry-idx]');
+            if (retryEl) {
+                e.preventDefault();
+                retryBatchUpload(BATCH.queue[parseInt(retryEl.dataset.mhRetryIdx, 10)], true);
+                return;
+            }
             const open = e.target.closest('[data-mh-open-idx]');
             if (!open) return;
             e.preventDefault();
@@ -2974,6 +2992,9 @@ html body .mh-missing-badge[data-mh-state="done"]:hover{background: #2e7d32 !imp
         if (BATCH.pending && BATCH.pending.status === 'searching') BATCH.pending.status = restingStatus(BATCH.pending);
         BATCH.pending = null;
         closeSearchWindow();
+        BATCH.queue.forEach(entry => {
+            if (entry.retry && entry.retry.timer) clearTimeout(entry.retry.timer);
+        });
         BATCH.queue = [];
         BATCH.scanNext = 1;
         BATCH.lastScan = null;
@@ -3212,7 +3233,7 @@ html[data-mh-layout="side"] #mh-builtin-search-iframe{width: min(960px, calc(100
         const parts = [];
         if (prefix) parts.push(trimStatus(prefix));
         parts.push('Batch finished');
-        if (failed) parts.push(`${failed} upload${failed === 1 ? '' : 's'} failed, click an album to retry`);
+        if (failed) parts.push(`${failed} upload${failed === 1 ? '' : 's'} failed, click the red icon to retry`);
         else if (!prefix) parts.push('all selected artwork uploaded');
         const message = parts.join(' · ');
 
@@ -3796,8 +3817,28 @@ html[data-mh-layout="side"] #mh-builtin-search-iframe{width: min(960px, calc(100
         });
     }
 
+    async function albumHasImages(albumUrl) {
+        try {
+            const res = await pageFetch(albumUrl.replace(/\/+$/, '') + '/+images', { credentials: 'same-origin' });
+            if (!res.ok || /\/login(\?|$)/i.test(res.url)) return null;
+            const html = await res.text();
+            if (isBlockedResponse(html)) return null;
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            return Array.from(doc.querySelectorAll('a[href*="/+images/"]'))
+                .some(a => /\/\+images\/[0-9a-f]{32}/i.test(a.getAttribute('href') || ''));
+        } catch (e) {
+            return null;
+        }
+    }
+
     async function uploadArtworkToLastFm(albumUrl, file, meta = {}, attempt = 0) {
         await lastfmGate();
+
+        if (meta.sent) {
+            const landed = await albumHasImages(albumUrl);
+            if (landed === true) return { success: true, url: albumUrl.replace(/\/+$/, '') + '/+images', verified: true };
+            if (landed === null) return { success: false, error: 'Could not confirm whether the earlier upload went through' };
+        }
 
         const uploadUrl = albumUrl.replace(/\/+$/, '') + '/+images/upload';
 
@@ -3864,6 +3905,7 @@ html[data-mh-layout="side"] #mh-builtin-search-iframe{width: min(960px, calc(100
 
         const action = new URL(form.getAttribute('action') || uploadUrl, uploadUrl).href;
 
+        meta.sent = true;
         let postRes;
         try {
             postRes = await pageFetch(action, {
@@ -4087,15 +4129,50 @@ html[data-mh-layout="side"] #mh-builtin-search-iframe{width: min(960px, calc(100
         }
     }
 
-    async function uploadBatchItem(item, data) {
+    function scheduleAutoRetry(item) {
+        const retry = item.retry;
+        if (!retry || retry.tries >= BATCH_RETRY_DELAYS_MS.length) return 0;
+        const delay = BATCH_RETRY_DELAYS_MS[retry.tries];
+        retry.tries++;
+        if (retry.timer) clearTimeout(retry.timer);
+        retry.timer = setTimeout(() => retryBatchUpload(item, false), delay);
+        return delay;
+    }
+
+    function retryBatchUpload(item, manual) {
+        if (!item || item.status !== 'error' || !item.retry) return;
+        if (item.retry.timer) clearTimeout(item.retry.timer);
+        item.retry.timer = null;
+        if (manual) item.retry.tries = 0;
+        item.status = 'uploading';
+        item.error = null;
+        renderBatchQueue();
+        setBatchStatus(activityText() || `Uploading “${item.album}”…`);
+        uploadBatchItem(item, item.retry.data, item.retry);
+    }
+
+    async function uploadBatchItem(item, data, cached) {
         await acquireUploadSlot();
         try {
-            const { file } = await resolveSelectionFile(data);
+            let retry = cached;
+            if (!retry) {
+                if (item.retry && item.retry.timer) clearTimeout(item.retry.timer);
+                retry = item.retry = { data, file: null, tries: 0, timer: null };
+            }
+            if (!retry.file) retry.file = (await resolveSelectionFile(data)).file;
+            const file = retry.file;
 
-            const result = await uploadArtworkToLastFm(item.albumUrl, file, {
+            const uploadMeta = {
                 title: `${item.artist} - ${item.album}`,
-                description: `Artwork of "${item.album}" by ${item.artist}`
-            });
+                description: `Artwork of "${item.album}" by ${item.artist}`,
+                sent: !!retry.sent
+            };
+            let result;
+            try {
+                result = await uploadArtworkToLastFm(item.albumUrl, file, uploadMeta);
+            } finally {
+                retry.sent = !!uploadMeta.sent;
+            }
 
             if (!result.success) throw new Error(result.error || 'Upload failed');
 
@@ -4111,17 +4188,22 @@ html[data-mh-layout="side"] #mh-builtin-search-iframe{width: min(960px, calc(100
                 BATCH.pages[item.albumUrl] = result.url;
             }
             BATCH.stats.uploaded = (BATCH.stats.uploaded || 0) + 1;
+            if (cached) BATCH.stats.failed = Math.max(0, (BATCH.stats.failed || 0) - 1);
+            if (item.retry && item.retry.timer) clearTimeout(item.retry.timer);
+            item.retry = null;
 
             await saveBatchState();
             applyUploadedToPage(item);
-            setBatchStatus(activityText() || `Uploaded “${item.album}”.`);
+            setBatchStatus(activityText() || (result.verified ? `Found “${item.album}” on Last.fm, the earlier upload had gone through.` : `Uploaded “${item.album}”.`));
         } catch (e) {
             console.error('[MH] Batch upload failed:', e);
             item.status = 'error';
             item.error = e.message;
-            BATCH.stats.failed = (BATCH.stats.failed || 0) + 1;
+            if (!cached) BATCH.stats.failed = (BATCH.stats.failed || 0) + 1;
+            const retryDelay = scheduleAutoRetry(item);
             await saveBatchState();
-            setBatchStatus(`Upload failed for “${item.album}”: ${e.message}`, true);
+            const hint = !item.retry ? '' : (retryDelay ? ` · retrying in ${retryDelay >= 60000 ? Math.round(retryDelay / 60000) + ' min' : Math.round(retryDelay / 1000) + 's'}, or click the red icon` : ' · click the red icon to retry');
+            setBatchStatus(`Upload failed for “${item.album}”: ${e.message}${hint}`, true);
         } finally {
             releaseUploadSlot();
         }
